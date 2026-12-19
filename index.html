@@ -259,7 +259,7 @@ async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.inc
     if(r.ok){const a=votes();if(a[id]){a[id].sent=Date.now();ls('votes',a)}return true}}catch(e){}
   return false}
 function setVote(id,vote,reason,text){const a=votes();a[id]={vote,t:Date.now(),sent:0};
-  if(vote==='no'&&reason){a[id].reason=reason;a[id].text=cleanText(text)}ls('votes',a);return pushVote(id)}
+  if(vote==='no'&&reason){a[id].reason=reason;a[id].text=cleanText(text)}ls('votes',a);return pushOrWarn(id)}
 // Regula 8: de ce nu e bun (aceleași motive ca în aplicație); motivul ajunge la Costi și intră în învățare
 const REASONS=[['prea_lung','Prea lung'],['nu_e_amuzant','Nu e amuzant'],['moment_slab','Moment slab'],['deja_postat','Deja postat'],['sunet_prost','Sunet prost'],
   ['subtitrari_gresite','Subtitrări greșite'],['hook_slab','Hook slab'],['nu_e_pentru_public','Nu e pentru public'],['altul','Altul…']];
@@ -283,6 +283,10 @@ function syncVotes(){const a=votes(),on={};ALL.forEach(r=>on[r.id]=r);let ch=fal
     if(Date.now()-x.t>3*864e5||(x.vote==='ok'&&r&&r.approved_at)||(x.vote==='no'&&!r)){delete a[id];ch=true;continue}
     if(!x.sent||Date.now()-x.sent>3*60000)setTimeout(()=>pushVote(id),200)}
   if(ch)ls('votes',a)}
+// deciziile netrimise (net căzut / blocat) se retrimit singure la 30 s cât pagina e deschisă
+setInterval(()=>{const a=votes();for(const [id,x] of Object.entries(a))if(!x.sent)pushVote(id)},30000);
+async function pushOrWarn(id){const ok=await pushVote(id);
+  if(!ok)toast('⚠️ Decizia n-a plecat (internetul). Rămâne pe telefon și se retrimite singură; lasă pagina deschisă.',5000);return ok}
 function approve(id,btn){withCode(()=>{setVote(id,'ok');const el=btn&&btn.closest('.reel');if(el)el.classList.add('okpop');
   toast('✓ Aprobat. Îl găsești la „Descarcă”.',2600);setTimeout(draw,350)})}
 function approveAll(){const ids=groups().pend.map(r=>r.id);if(!ids.length)return;
