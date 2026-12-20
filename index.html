@@ -179,6 +179,11 @@ section{margin:0 0 30px}
 /* motivul la ✗ (Regula 8): butoane mari, ușor de apăsat cu degetul */
 .rgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
 .rgrid button{min-height:48px;padding:8px 10px;border-radius:12px;background:var(--card2);border:1px solid var(--line2);font-weight:750;font-size:14px;line-height:1.2}
+.mustok .mbox{border:2px solid #ef4444;box-shadow:0 0 0 6px rgba(239,68,68,.15),0 20px 60px rgba(0,0,0,.6);text-align:center;max-width:420px}
+.mustok h3{font-size:22px;margin:6px 0 4px}.mustok .big-ic{font-size:44px;line-height:1}
+.mustok .thumbs{display:flex;gap:6px;justify-content:center;margin:12px 0}.mustok .thumbs i{width:54px;height:96px;border-radius:10px;background:#222 center/cover}
+.mustok .go{width:100%;padding:16px;border-radius:14px;background:#ef4444;color:#1a1400;font-weight:900;font-size:17px;margin-top:6px}
+.mustok .later{background:none;color:var(--muted,#9a9aa5);font-size:13px;margin-top:10px;padding:8px}
 .nmode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 12px}
 .nmode button{min-height:64px;padding:10px;border-radius:14px;background:var(--card2);border:1px solid var(--line2);font-weight:800;font-size:14px;line-height:1.25;text-align:left}
 .nmode button small{display:block;font-weight:600;font-size:12px;opacity:.75;margin-top:3px}
@@ -365,6 +370,8 @@ function ask(title,text,okLabel,kind,fn){const d=document.createElement('div');d
   d.querySelector('.'+kind).onclick=()=>{d.remove();fn()};document.body.appendChild(d)}
 
 // ---------- date ----------
+let MUST_SEEN='';
+function mustOnLoad(){const q=groups().pend,k=q.map(r=>r.id).join(',');if(q.length&&k!==MUST_SEEN&&!RV){MUST_SEEN=k;setTimeout(()=>mustOk('load'),400)}}
 async function load(first){
   $('refBtn').classList.add('spin');if(first)setTimeout(pushRefresh,4000);
   let rel=null,online=true;
@@ -378,7 +385,7 @@ async function load(first){
   for(const id of Object.keys(DONE))if(gone(id))delete DONE[id];  // ✗: nici în istoric
   LOADED=true;$('refBtn').classList.remove('spin');$('dot').classList.toggle('off',!online);
   $('upd').textContent=(online?'actualizat ':'fără internet · ')+new Date().toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});
-  if(!document.querySelector('.rv'))draw()}
+  if(!document.querySelector('.rv')){draw();mustOnLoad()}}
 function refresh(){load();toast('Reîncarc…',1200)}
 function longs(){return ALL.filter(r=>isLong(r)&&state(r)!=='gone').sort((a,b)=>(state(a)==='soon')-(state(b)==='soon')||b.date.localeCompare(a.date))}
 function groups(){const g={new:[],soon:[],old:[],pend:[]};ALL.forEach(r=>{if(isLong(r))return;const s=state(r);if(s==='new'&&needsOk(r))g.pend.push(r);else if(g[s])g[s].push(r)});
@@ -403,7 +410,21 @@ function draw(){const g=groups(),lg=longs();
     return `<button class="${VIEW===k?'on':''}" onclick="go('${k}')" aria-current="${VIEW===k?'page':'false'}">${ico(i)}<span>${l}</span>${b&&b[0]?`<i class="badge ${b[1]}">${b[0]}</i>`:''}</button>`}).join('');
   const V={acasa:vHome,aproba:vApprove,descarca:vDownload,lungi:vLong,istoric:vHistory}[VIEW];
   $('main').innerHTML=LOADED?V(g,lg):$('main').innerHTML}
-function go(v){VIEW=v;history.replaceState(null,'','#'+v);draw();window.scrollTo({top:0,behavior:'smooth'})}
+// 21.12 (Costi): reelurile de aprobat nu se mai sar. Cât sunt reels noi fără ✓ / ✗, descărcarea e oprită
+// și apare fereastra mare „Ai N reels de aprobat”. Votul rămâne al clientului (✓ sau ✗), doar nu le mai poate ignora.
+function pendN(){try{return groups().pend.length}catch(e){return 0}}
+function mustOk(why){const q=groups().pend;if(!q.length||document.querySelector('.mustok'))return;
+  const d=document.createElement('div');d.className='modal mustok';
+  d.innerHTML=`<div class="mbox" role="alertdialog" aria-modal="true" aria-label="Reels de aprobat"><div class="big-ic">⚠️</div>
+    <h3>${many(q.length,'reel nou te așteaptă','reels noi te așteaptă')}</h3>
+    <p>${why==='dl'?'Întâi aprobă-le pe cele noi (✓ sau ✗), apoi poți descărca restul.':'Uită-te la ele și alege ✓ sau ✗. Până atunci descărcarea e oprită.'}</p>
+    <div class="thumbs">${q.slice(0,5).map(r=>`<i style="background-image:url('${esc(r.poster||'')}')"></i>`).join('')}</div>
+    <button class="go">▶ Începe aprobarea</button><br><button class="later">Mai târziu</button></div>`;
+  d.querySelector('.go').onclick=()=>{d.remove();review()};
+  d.querySelector('.later').onclick=()=>d.remove();
+  document.body.appendChild(d)}
+function dlGate(e){if(!pendN())return true;if(e){e.preventDefault();e.stopPropagation()}mustOk('dl');return false}
+function go(v){if(v==='descarca'&&pendN()){mustOk('dl');return}VIEW=v;history.replaceState(null,'','#'+v);draw();window.scrollTo({top:0,behavior:'smooth'})}
 
 function vHome(g,lg){const c=counts(),h=new Date().getHours(),hi=h<11?'Neața':h<18?'Salut':'Bună seara';
   let t='';
@@ -469,9 +490,9 @@ function hist(h){if(!h.length)return `<div class="empty"><div class="e">🗂️<
       :`<div class="ph" style="background-image:url('${esc(x.poster)}')"></div>`):`<div class="ph none">✓</div>`;
     out+=`<div class="row${isLong(x)?' w':''}">${ph}
       <div style="min-width:0"><div class="t">${numOf(x.id)?`<span class="num">${numOf(x.id)}</span>`:''}${esc(x.title)}</div><div class="s">${[TYPES[x.type]||x.type,dur(x.duration),hr].filter(Boolean).map(esc).join(' · ')}</div></div>
-      ${r?(r.archived||expiry(r)?`<a href="${esc(r.video)}" download onclick="return redl(event,'${esc(hr)}')">⬇ Din nou<small>${mb(r.size)}${r.keep_until?' · până '+new Date(r.keep_until).toLocaleDateString('ro-RO',{day:'numeric',month:'short'}):''}</small></a>`
-          :`<a href="${esc(r.video)}" download onclick="got('${esc(r.id)}')">⬇ ${mb(r.size)}</a>`)
-        :x.preview?`<a href="${esc(x.preview)}" download onclick="return redl(event,'',1)">⬇ 720p<small>2K nu mai există</small></a>`
+      ${r?(r.archived||expiry(r)?`<a href="${esc(r.video)}" download onclick="if(!dlGate(event))return false;return redl(event,'${esc(hr)}')">⬇ Din nou<small>${mb(r.size)}${r.keep_until?' · până '+new Date(r.keep_until).toLocaleDateString('ro-RO',{day:'numeric',month:'short'}):''}</small></a>`
+          :`<a href="${esc(r.video)}" download onclick="if(!dlGate(event))return false;got('${esc(r.id)}')">⬇ ${mb(r.size)}</a>`)
+        :x.preview?`<a href="${esc(x.preview)}" download onclick="if(!dlGate(event))return false;return redl(event,'',1)">⬇ 720p<small>2K nu mai există</small></a>`
         :`<span class="gone">scos de pe site</span>`}</div>`});
   return `<div class="list">${out}</div>`}
 function redl(e,when,small){const msg=small?'Pentru reelul ăsta nu mai există varianta 2K. Descarci varianta 720p?'
@@ -482,7 +503,7 @@ function card(r,i){
   const ex=expiry(r),L=isLong(r),pend=needsOk(r),justOk=!pend&&REQ_OK&&r.needs_ok&&!r.approved_at&&!ex;
   const id=esc(r.id);
   const acts=pend?`<div class="vote"><button class="no" onclick="reject('${id}',this)" aria-label="Respinge">${ico('x')}Nu</button><button class="yes" onclick="approve('${id}',this)" aria-label="Aprobă">${ico('check')}OK</button></div>`
-    :`<a class="dl ${ex?'again':''}" href="${esc(r.video)}" download onclick="${ex?`return redl(event,'')`:`got('${id}')`}">${ico('down')}${ex?'Din nou':L?'Tot videoul':'Descarcă'} <small>${mb(r.size)}</small></a>
+    :`<a class="dl ${ex?'again':''}" href="${esc(r.video)}" download onclick="if(!dlGate(event))return false;${ex?`return redl(event,'')`:`got('${id}')`}">${ico('down')}${ex?'Din nou':L?'Tot videoul':'Descarcă'} <small>${mb(r.size)}</small></a>
       ${justOk||(r.approved_at&&!(r.dl>0)&&!ex)?`<div class="okline"><span>✓ Aprobat</span><button onclick="reject('${id}',this)">nu-l mai vreau</button></div>`:''}
       ${justOk&&stale(r.id)?`<div class="vnote">Încă neconfirmat. <button onclick="pushVote('${id}').then(ok=>toast(ok?'Retrimis':'Nu merge netul, încearcă iar'))">Retrimite</button></div>`:''}`;
   const tag=pend?`<span class="tag ask">Nou</span>`:ex?'':r.approved_at||justOk?`<span class="tag ok">✓ Aprobat</span>`:r.type?`<span class="tag">${esc(TYPES[r.type]||r.type)}</span>`:'';
