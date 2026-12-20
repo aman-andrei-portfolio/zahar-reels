@@ -244,7 +244,7 @@ function state(r){const ex=expiry(r);if(ex)return ex>Date.now()?'soon':'gone';if
 // până atunci, telefonul ăsta o ține minte (localStorage) și o retrimite singur dacă n-a ajuns
 function votes(){return ls('votes')||{}}
 function myVote(id){const v=votes()[id];return v&&v.vote}
-function needsOk(r){return REQ_OK&&!!r.needs_ok&&!r.approved_at&&!isLong(r)&&!(r.dl>0)&&myVote(r.id)!=='ok'}
+function needsOk(r){return REQ_OK&&!!r.needs_ok&&!r.approved_at&&!isLong(r)&&myVote(r.id)!=='ok'}
 // fiecare decizie e semnată cu cheia din pagină (HMAC-SHA256); aplicația ignoră ce nu vine de pe site
 function vcode(){return VKEY.includes('{{')?'':VKEY}
 // cu motiv (✗): se semnează și motivul + textul: "id|vote|t|reason|text" (deciziile fără motiv rămân ca înainte)
@@ -252,7 +252,7 @@ async function sig(id,vote,t,reason,text){const k=await crypto.subtle.importKey(
   const msg=`${id}|${vote}|${t}`+(reason?`|${reason}|${text||''}`:'');
   const s=await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(msg));return [...new Uint8Array(s)].map(b=>b.toString(16).padStart(2,'0')).join('')}
 function withCode(fn){fn()}
-async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.includes('{{')||!vcode())return false;
+async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.includes('{{')||!vcode())return false;if(x.hold&&x.hold>Date.now())return false;
   const body={v:1,id,vote:x.vote,t:x.t};if(x.vote==='no'&&x.reason){body.reason=x.reason;body.text=x.text||''}
   try{body.sig=await sig(id,x.vote,x.t,body.reason,body.text);
     // ntfy.sh refuză din 14.12 mesajele trimise din pagini web: trimit pe serverele care le acceptă (+ ntfy.sh, rezervă)
@@ -261,8 +261,8 @@ async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.inc
     if(res.some(Boolean)){const a=votes();if(a[id]){a[id].sent=Date.now();ls('votes',a)}return true}}catch(e){}
   return false}
 const NTFY_SRV=['https://ntfy.envs.net','https://ntfy.adminforge.de','https://ntfy.sh'];
-function setVote(id,vote,reason,text){const a=votes();a[id]={vote,t:Date.now(),sent:0};
-  if(vote==='no'&&reason){a[id].reason=reason;a[id].text=cleanText(text)}ls('votes',a);return pushOrWarn(id)}
+function setVote(id,vote,reason,text,hold){const a=votes();a[id]={vote,t:Date.now(),sent:0};if(hold)a[id].hold=Date.now()+hold;
+  if(vote==='no'&&reason){a[id].reason=reason;a[id].text=cleanText(text)}ls('votes',a);return hold?Promise.resolve(false):pushOrWarn(id)}
 // Regula 8: de ce nu e bun (aceleași motive ca în aplicație); motivul ajunge la Costi și intră în învățare
 const REASONS=[['prea_lung','Prea lung'],['nu_e_amuzant','Nu e amuzant'],['moment_slab','Moment slab'],['deja_postat','Deja postat'],['sunet_prost','Sunet prost'],
   ['subtitrari_gresite','Subtitrări greșite'],['hook_slab','Hook slab'],['nu_e_pentru_public','Nu e pentru public'],['altul','Altul…']];
@@ -283,7 +283,8 @@ function unVote(id){const a=votes();delete a[id];ls('votes',a)}
 // după încărcare: scot ce s-a confirmat pe site, retrimit ce n-a ajuns (la 3 min), uit ce e mai vechi de 3 zile
 function syncVotes(){const a=votes(),on={};ALL.forEach(r=>on[r.id]=r);let ch=false;
   for(const [id,x] of Object.entries(a)){const r=on[id];
-    if(Date.now()-x.t>14*864e5||(x.vote==='ok'&&r&&r.approved_at)||(x.vote==='no'&&!r)){delete a[id];ch=true;continue}
+    if((x.vote==='ok'&&(Date.now()-x.t>14*864e5||(r&&r.approved_at)))||(x.vote==='no'&&!r)){delete a[id];ch=true;continue}
+    if(Date.now()-x.t>14*864e5)continue;  // ✗ vechi: rămâne ascuns aici, dar aplicația nu-l mai primește
     if(!x.sent||Date.now()-x.sent>3*60000)setTimeout(()=>pushVote(id),200)}
   if(ch)ls('votes',a)}
 // deciziile netrimise (net căzut / blocat) se retrimit singure la 30 s cât pagina e deschisă
@@ -417,7 +418,7 @@ function redl(e,when,small){const msg=small?'Pentru reelul ăsta nu mai există 
   if(!confirm(msg)){e.preventDefault();return false}toast('Descărcarea a pornit');return true}
 
 function card(r,i){
-  const ex=expiry(r),L=isLong(r),pend=needsOk(r),justOk=!pend&&REQ_OK&&r.needs_ok&&!r.approved_at&&!(r.dl>0)&&!ex;
+  const ex=expiry(r),L=isLong(r),pend=needsOk(r),justOk=!pend&&REQ_OK&&r.needs_ok&&!r.approved_at&&!ex;
   const id=esc(r.id);
   const acts=pend?`<div class="vote"><button class="no" onclick="reject('${id}',this)" aria-label="Respinge">${ico('x')}Nu</button><button class="yes" onclick="approve('${id}',this)" aria-label="Aprobă">${ico('check')}OK</button></div>`
     :`<a class="dl ${ex?'again':''}" href="${esc(r.video)}" download onclick="${ex?`return redl(event,'')`:`got('${id}')`}">${ico('down')}${ex?'Din nou':L?'Tot videoul':'Descarcă'} <small>${mb(r.size)}</small></a>
@@ -468,8 +469,9 @@ function rvVote(vote,reason,text){if(!RV||RV.asking)return;const r=RV.q[RV.i],ca
   if(vote==='ok'){setVote(r.id,'ok');RV.ok++}
   else{RV.no++;const id=r.id;let undone=false;
     // ✗: 5 secunde ca să te răzgândești, abia apoi pleacă decizia
-    const tm=setTimeout(()=>{if(!undone){setVote(id,'no',reason,text);ALL=ALL.filter(x=>x.id!==id);if(!RV)draw()}},5000);
-    toast('Respins: se șterge de pe site',5000,()=>{undone=true;clearTimeout(tm);if(RV){RV.no--;RV.i=Math.max(0,RV.q.findIndex(x=>x.id===id));rvShow()}else draw();toast('Anulat',1500)})}
+    setVote(id,'no',reason,text,5000);  // salvat imediat (nu se pierde la închiderea paginii), pleacă după 5 s
+    const tm=setTimeout(()=>{if(!undone){pushOrWarn(id);ALL=ALL.filter(x=>x.id!==id);if(!RV)draw()}},5100);
+    toast('Respins: se șterge de pe site',5000,()=>{undone=true;clearTimeout(tm);unVote(id);if(RV){RV.no--;RV.i=Math.max(0,RV.q.findIndex(x=>x.id===id));rvShow()}else draw();toast('Anulat',1500)})}
   RV.i++;setTimeout(()=>{if(RV)rvShow()},230)}
 document.addEventListener('keydown',e=>{if(!RV||RV.asking)return;if(e.key==='Escape')rvClose();if(e.key==='ArrowRight')rvVote('ok');if(e.key==='ArrowLeft')rvVote('no')});
 
