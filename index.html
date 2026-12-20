@@ -252,7 +252,7 @@ const many=(n,one,more)=>`${n} ${n===1?one:more}`;
 function expiry(r){if(r.keep)return null;if(r.expires_at)return r.expires_at;const got=(ls('got')||{})[r.id];
   if(!got||!EXPIRE_MIN||Date.now()-got>10*60000)return null;  // neconfirmat de server în 10 min → nu-l mai arăt ca descărcat
   return got+EXPIRE_MIN*60000}
-function state(r){if(needsOk(r))return 'new';  // fără ✓: rămâne la „De aprobat”, orice ar arăta contorul GitHub
+function state(r){if(needsOk(r)&&!r.downloaded_at&&!r.archived&&!r.keep_until)return 'new';  // fără ✓: rămâne la „De aprobat”, orice ar arăta contorul GitHub
   const ex=expiry(r);if(ex)return ex>Date.now()?'soon':'gone';if(r.dl>0)return 'old';return 'new'}
 
 // ---- aprobarea lui DIO (✓ / ✗): decizia pleacă prin ntfy.sh, aplicația o aplică pe site în ~2 minute ----
