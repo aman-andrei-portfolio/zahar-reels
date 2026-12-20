@@ -273,7 +273,7 @@ async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.inc
   return false}
 const NTFY_SRV=['https://ntfy.envs.net','https://ntfy.adminforge.de','https://ntfy.sh'];
 // notificări pe telefon (21.12): „Ai reels noi”. Telefonul dă o adresă de notificare, o trimit semnată aplicației.
-const PUSH_KEY="{{PUSH_KEY}}";
+const PUSH_KEY="BKhs6-uTCZnGBB7RinF-6nniGRy1_D6tX6I-b8qKdAgM__3fMDmxm4cL5NQZL8DmNrGU_4imBkfl9ybRNDpS_kY";
 function pushCan(){return !!(PUSH_KEY&&!PUSH_KEY.includes('{{')&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window)}
 function isIOS(){return /iP(hone|ad|od)/.test(navigator.userAgent)}
 function standalone(){return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}
