@@ -280,6 +280,14 @@ async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.inc
 const NTFY_SRV=['https://ntfy.envs.net','https://ntfy.adminforge.de','https://ntfy.sh'];
 // notificări pe telefon (21.12): „Ai reels noi”. Telefonul dă o adresă de notificare, o trimit semnată aplicației.
 const PUSH_KEY="BKhs6-uTCZnGBB7RinF-6nniGRy1_D6tX6I-b8qKdAgM__3fMDmxm4cL5NQZL8DmNrGU_4imBkfl9ybRNDpS_kY";
+// 21.12: pe iPhone, din iconița de pe ecranul principal, pagina veche rămânea în memorie și „Reîncarcă” aducea doar
+// datele. Acum pagina se uită dacă pe site e altă versiune și, dacă da, se deschide singură pe cea nouă.
+const BUILD="78bfe0ef79";
+async function checkUpdate(){if(!/^[0-9a-f]{10}$/.test(BUILD))return;
+  try{const t=await (await fetch('index.html?v='+Date.now(),{cache:'no-store'})).text();const m=t.match(/const BUILD="([0-9a-f]{10})"/);
+    if(!m||m[1]===BUILD||sessionStorage.getItem('upd')===m[1])return;
+    sessionStorage.setItem('upd',m[1]);location.replace(location.pathname+'?v='+m[1]+location.hash)}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
 function pushCan(){return !!(PUSH_KEY&&!PUSH_KEY.includes('{{')&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window)}
 function isIOS(){return /iP(hone|ad|od)/.test(navigator.userAgent)}
 function standalone(){return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}
@@ -373,7 +381,7 @@ function ask(title,text,okLabel,kind,fn){const d=document.createElement('div');d
 // ---------- date ----------
 let MUST_SEEN='';
 function mustOnLoad(){const q=groups().pend,k=q.map(r=>r.id).join(',');if(q.length&&k!==MUST_SEEN&&!RV){MUST_SEEN=k;setTimeout(()=>mustOk('load'),400)}}
-async function load(first){
+async function load(first){if(first)checkUpdate();
   $('refBtn').classList.add('spin');if(first)setTimeout(pushRefresh,4000);
   let rel=null,online=true;
   try{const r=await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=60`,{cache:'no-store'});if(!r.ok)throw 0;rel=await r.json();ls('rel',{t:Date.now(),rel})}
@@ -387,7 +395,7 @@ async function load(first){
   LOADED=true;$('refBtn').classList.remove('spin');$('dot').classList.toggle('off',!online);
   $('upd').textContent=(online?'actualizat ':'fără internet · ')+new Date().toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});
   if(!document.querySelector('.rv')){draw();mustOnLoad()}}
-function refresh(){load();toast('Reîncarc…',1200)}
+function refresh(){checkUpdate();load();toast('Reîncarc…',1200)}
 function longs(){return ALL.filter(r=>isLong(r)&&state(r)!=='gone').sort((a,b)=>(state(a)==='soon')-(state(b)==='soon')||b.date.localeCompare(a.date))}
 function groups(){const g={new:[],soon:[],old:[],pend:[]};ALL.forEach(r=>{if(isLong(r))return;const s=state(r);if(s==='new'&&needsOk(r))g.pend.push(r);else if(g[s])g[s].push(r)});
   g.pend.sort((a,b)=>b.date.localeCompare(a.date));g.new.sort((a,b)=>b.date.localeCompare(a.date));g.soon.sort((a,b)=>expiry(a)-expiry(b));g.old.sort((a,b)=>b.date.localeCompare(a.date));
@@ -400,7 +408,10 @@ function dlHistory(){const on={};ALL.forEach(r=>on[r.id]=r);
     .sort((a,b)=>(a.approx-b.approx)||(b.t-a.t))}
 function counts(){const all={};Object.entries(allDone()).forEach(([k,v])=>{if(!/-long$/.test(k))all[k]=v});
   const ts=Object.values(all),now=new Date(),d0=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime(),wk=+monday(now);
-  return {n:ts.length,day:ts.filter(t=>t>=d0).length,week:ts.filter(t=>t>=wk).length}}
+  // „săptămâna asta” = săptămâna din aplicație (la fiecare client a lui; Zahar: vineri 19.12 → sâmbătă), nu lunea din calendar
+  const cur=WK&&WK.weeks&&Object.keys(WK.weeks).find(k=>WK.weeks[k].open);
+  const week=cur?Object.keys(all).filter(k=>String((WK.week_of||{})[k])===String(cur)).length:ts.filter(t=>t>=wk).length;
+  return {n:ts.length,day:ts.filter(t=>t>=d0).length,week}}
 
 // ---------- desenare ----------
 const VIEWS=[['acasa','Acasă','home'],['aproba','Aprobă','ok'],['descarca','Descarcă','down'],['lungi','Lungi','film'],['istoric','Istoric','clock']];
