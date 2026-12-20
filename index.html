@@ -417,7 +417,7 @@ function mustOk(why){const q=groups().pend;if(!q.length||document.querySelector(
   const d=document.createElement('div');d.className='modal mustok';
   d.innerHTML=`<div class="mbox" role="alertdialog" aria-modal="true" aria-label="Reels de aprobat"><div class="big-ic">⚠️</div>
     <h3>${many(q.length,'reel nou te așteaptă','reels noi te așteaptă')}</h3>
-    <p>${why==='dl'?'Întâi aprobă-le pe cele noi (✓ sau ✗), apoi poți descărca restul.':'Uită-te la ele și alege ✓ sau ✗. Până atunci descărcarea e oprită.'}</p>
+    <p>Uită-te la fiecare și alege: ✓ dacă e bun, ✗ dacă nu e, sau trimite-l înapoi la refăcut.</p>
     <div class="thumbs">${q.slice(0,5).map(r=>`<i style="background-image:url('${esc(r.poster||'')}')"></i>`).join('')}</div>
     <button class="go">▶ Începe aprobarea</button><br><button class="later">Mai târziu</button></div>`;
   d.querySelector('.go').onclick=()=>{d.remove();review()};
