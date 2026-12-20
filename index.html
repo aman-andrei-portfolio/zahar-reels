@@ -6,6 +6,9 @@
 <title>ZAHAR Reels</title>
 <meta name="description" content="Reelurile pentru Zahar, gata de postat.">
 <meta name="theme-color" content="#08080a">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
 :root{--bg:#08080a;--card:#121217;--card2:#18181f;--card3:#22222b;--line:#23232c;--line2:#30303b;--text:#f4f4f7;--muted:#a3a3b1;--dim:#6b6b7a;
   --accent:#ef4444;--ink:#ffffff;--ok:#34d399;--okink:#03140d;--warn:#fbbf24;--bad:#f87171;--r:20px;--tabh:66px;--safe:env(safe-area-inset-bottom,0px)}
@@ -269,6 +272,33 @@ async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.inc
     if(res.some(Boolean)){const a=votes();if(a[id]){a[id].sent=Date.now();ls('votes',a)}return true}}catch(e){}
   return false}
 const NTFY_SRV=['https://ntfy.envs.net','https://ntfy.adminforge.de','https://ntfy.sh'];
+// notificări pe telefon (21.12): „Ai reels noi”. Telefonul dă o adresă de notificare, o trimit semnată aplicației.
+const PUSH_KEY="{{PUSH_KEY}}";
+function pushCan(){return !!(PUSH_KEY&&!PUSH_KEY.includes('{{')&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window)}
+function isIOS(){return /iP(hone|ad|od)/.test(navigator.userAgent)}
+function standalone(){return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}
+function pushState(){if(!pushCan())return isIOS()&&!standalone()?'ios':'no';return Notification.permission==='granted'?(ls('pushSent')?'on':'send'):Notification.permission==='denied'?'denied':'off'}
+function b64k(s){const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))}
+async function subSig(ep,t){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(vcode()),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const s=await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(`sub|${ep}|${t}`));return [...new Uint8Array(s)].map(b=>b.toString(16).padStart(2,'0')).join('')}
+async function pushSendSub(){if(!pushCan()||!TOPIC||TOPIC.includes('{{')||!vcode())return false;
+  const reg=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;
+  let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64k(PUSH_KEY)});
+  const j=sub.toJSON(),t=Date.now(),body={v:1,kind:'sub',sub:{endpoint:j.endpoint,keys:j.keys},t};body.sig=await subSig(j.endpoint,t);
+  const data=JSON.stringify(body);
+  const res=await Promise.all(NTFY_SRV.map(s=>fetch(s+'/'+encodeURIComponent(TOPIC),{method:'POST',body:data,referrerPolicy:'no-referrer'}).then(r=>r.ok,()=>false)));
+  if(res.some(Boolean)){ls('pushSent',{ep:j.endpoint,t});return true}return false}
+async function pushOn(){const st=pushState();
+  if(st==='ios'){alert('Pe iPhone: apasă butonul Share (pătratul cu săgeată) → „Add to Home Screen” / „Adaugă pe ecranul principal”. Deschide site-ul de pe ecranul principal și apasă din nou 🔔.');return}
+  if(st==='no'){toast('Telefonul ăsta nu poate primi notificări de la site');return}
+  if(st==='denied'){toast('Notificările sunt blocate: pornește-le din setările browserului pentru site');return}
+  try{const r=await Notification.requestPermission();if(r!=='granted'){toast('Fără permisiune, nu pot trimite notificări');draw();return}
+    toast(await pushSendSub()?'Gata 🔔 Primești notificare când apar reels noi':'Nu s-a putut porni acum (internetul?). Încearcă iar.')}catch(e){toast('Nu s-a putut porni: '+String(e.message||e).slice(0,80))}
+  draw()}
+// adresa se schimbă uneori (browserul o reînnoiește): o retrimit o dată pe săptămână, în liniște
+async function pushRefresh(){try{if(pushState()!=='on'&&pushState()!=='send')return;const x=ls('pushSent');if(x&&Date.now()-x.t<7*864e5){
+  const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub&&sub.endpoint===x.ep)return}
+  await pushSendSub()}catch(e){}}
 function setVote(id,vote,reason,text,hold){const a=votes();a[id]={vote,t:Date.now(),sent:0};if(hold)a[id].hold=Date.now()+hold;
   if((vote==='no'||vote==='fix')&&reason){a[id].reason=reason;a[id].text=cleanText(text,vote==='fix'?500:200)}ls('votes',a);return hold?Promise.resolve(false):pushOrWarn(id)}
 // Regula 8: de ce nu e bun (aceleași motive ca în aplicație); motivul ajunge la Costi și intră în învățare
@@ -336,7 +366,7 @@ function ask(title,text,okLabel,kind,fn){const d=document.createElement('div');d
 
 // ---------- date ----------
 async function load(first){
-  $('refBtn').classList.add('spin');
+  $('refBtn').classList.add('spin');if(first)setTimeout(pushRefresh,4000);
   let rel=null,online=true;
   try{const r=await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=60`,{cache:'no-store'});if(!r.ok)throw 0;rel=await r.json();ls('rel',{t:Date.now(),rel})}
   catch(e){const c=ls('rel');rel=c?c.rel:[];online=false}
@@ -388,6 +418,7 @@ function vHome(g,lg){const c=counts(),h=new Date().getHours(),hi=h<11?'Neața':h
   const nl=lg.filter(r=>!expiry(r)&&!(r.dl>0)).length;
   if(nl)t+=`<div class="task"><div class="hd"><div class="ic" style="background:var(--card3)">${ico('film')}</div><div><b>${many(nl,'video lung nou','video lungi noi')}</b><small>16:9, pentru YouTube.</small></div></div><button class="btn big" onclick="go('lungi')">Vezi</button></div>`;
   if(!t)t=`<div class="task done"><div class="ic">${ico('check',30)}</div><div><b>Totul e la zi 🎉</b><small>Reelurile noi apar aici singure, de obicei după fiecare live.</small></div></div>`;
+  const ps=pushState();if(ps==='off'||ps==='ios'||ps==='send')t+=`<div class="task"><div class="hd"><div class="ic" style="background:var(--card3)">🔔</div><div><b>Pornește notificările</b><small>${ps==='ios'?'Pe iPhone: pune întâi site-ul pe ecranul principal (Share → Add to Home Screen), apoi apasă aici.':'Primești o notificare pe telefon când apar reels noi.'}</small></div></div><button class="btn big" onclick="pushOn()">🔔 Pornește</button></div>`;
   const latest=[...g.pend,...g.new,...g.soon].slice(0,12);
   return `<div class="hello"><h1>${hi}, ${esc(NAME)} 👋</h1><p>${new Date().toLocaleDateString('ro-RO',{weekday:'long',day:'numeric',month:'long'})}</p></div>
     <div class="todo">${t}</div>
