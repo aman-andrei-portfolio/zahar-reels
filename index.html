@@ -172,10 +172,16 @@ section{margin:0 0 30px}
 .modal h3{margin:0 0 6px;font-size:19px;letter-spacing:-.3px}.modal p{margin:0 0 18px;color:var(--muted);font-size:14px}
 .modal .mbtn{display:grid;grid-template-columns:1fr 1fr;gap:8px}.modal .mbtn button{padding:12px;border-radius:12px;font-weight:800}
 .modal .cancel{background:var(--card3)}.modal .danger{background:var(--bad);color:#2a0606}.modal .good{background:var(--ok);color:var(--okink)}
-.modal .danger:disabled{opacity:.45}
+.modal .danger:disabled,.modal .fixb:disabled{opacity:.45}.modal .fixb{background:#ef4444;color:#2a2200}
 /* motivul la ✗ (Regula 8): butoane mari, ușor de apăsat cu degetul */
 .rgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
 .rgrid button{min-height:48px;padding:8px 10px;border-radius:12px;background:var(--card2);border:1px solid var(--line2);font-weight:750;font-size:14px;line-height:1.2}
+.nmode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 12px}
+.nmode button{min-height:64px;padding:10px;border-radius:14px;background:var(--card2);border:1px solid var(--line2);font-weight:800;font-size:14px;line-height:1.25;text-align:left}
+.nmode button small{display:block;font-weight:600;font-size:12px;opacity:.75;margin-top:3px}
+.nmode button.on.del{background:rgba(248,113,113,.16);border-color:var(--bad)}
+.nmode button.on.fix{background:rgba(239,68,68,.14);border-color:#ef4444}
+.num{display:inline-block;font-weight:800;font-size:12px;padding:2px 7px;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;margin-right:6px}
 .rgrid button.on{background:rgba(248,113,113,.16);border-color:var(--bad);color:#fff}
 .modal textarea{width:100%;box-sizing:border-box;min-height:60px;margin:0 0 4px;padding:10px 12px;border-radius:12px;background:var(--card2);border:1px solid var(--line2);color:var(--text);font:inherit;font-size:16px;resize:vertical}
 .modal .rcnt{text-align:right;font-size:11.5px;color:var(--dim);margin:0 0 12px}
@@ -223,7 +229,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ico=(n,s)=>`<svg${s?` width="${s}" height="${s}"`:''}><use href="#i-${n}"/></svg>`;
 const OLD={nou:'acasa',descarcate:'istoric',programate:'descarca'};
-let ALL=[],VIEW=OLD[(location.hash||'#acasa').slice(1)]||(location.hash||'#acasa').slice(1),DONE={},ITEMS={},LOADED=false;
+let NUMS={},WK=null,ALL=[],VIEW=OLD[(location.hash||'#acasa').slice(1)]||(location.hash||'#acasa').slice(1),DONE={},ITEMS={},LOADED=false;
 function toast(t,ms,undo){const e=$('toast');e.innerHTML=`<span>${esc(t)}</span>${undo?'<button>Anulează</button>':''}`;
   if(undo)e.querySelector('button').onclick=()=>{undo();e.classList.remove('on')};
   e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),ms||2200)}
@@ -243,6 +249,8 @@ function state(r){const ex=expiry(r);if(ex)return ex>Date.now()?'soon':'gone';if
 // ---- aprobarea lui DIO (✓ / ✗): decizia pleacă prin ntfy.sh, aplicația o aplică pe site în ~2 minute ----
 // până atunci, telefonul ăsta o ține minte (localStorage) și o retrimite singur dacă n-a ajuns
 function votes(){return ls('votes')||{}}
+function gone(id){const v=myVote(id);return v==='no'||v==='fix'}
+function numOf(id){return NUMS[id]?'#'+NUMS[id]:''}
 function myVote(id){const v=votes()[id];return v&&v.vote}
 function needsOk(r){return REQ_OK&&!!r.needs_ok&&!r.approved_at&&!isLong(r)&&myVote(r.id)!=='ok'}
 // fiecare decizie e semnată cu cheia din pagină (HMAC-SHA256); aplicația ignoră ce nu vine de pe site
@@ -253,7 +261,7 @@ async function sig(id,vote,t,reason,text){const k=await crypto.subtle.importKey(
   const s=await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(msg));return [...new Uint8Array(s)].map(b=>b.toString(16).padStart(2,'0')).join('')}
 function withCode(fn){fn()}
 async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.includes('{{')||!vcode())return false;if(x.hold&&x.hold>Date.now())return false;
-  const body={v:1,id,vote:x.vote,t:x.t};if(x.vote==='no'&&x.reason){body.reason=x.reason;body.text=x.text||''}
+  const body={v:1,id,vote:x.vote,t:x.t};if((x.vote==='no'||x.vote==='fix')&&x.reason){body.reason=x.reason;body.text=x.text||''}
   try{body.sig=await sig(id,x.vote,x.t,body.reason,body.text);
     // ntfy.sh refuză din 14.12 mesajele trimise din pagini web: trimit pe serverele care le acceptă (+ ntfy.sh, rezervă)
     const data=JSON.stringify(body);
@@ -262,11 +270,11 @@ async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.inc
   return false}
 const NTFY_SRV=['https://ntfy.envs.net','https://ntfy.adminforge.de','https://ntfy.sh'];
 function setVote(id,vote,reason,text,hold){const a=votes();a[id]={vote,t:Date.now(),sent:0};if(hold)a[id].hold=Date.now()+hold;
-  if(vote==='no'&&reason){a[id].reason=reason;a[id].text=cleanText(text)}ls('votes',a);return hold?Promise.resolve(false):pushOrWarn(id)}
+  if((vote==='no'||vote==='fix')&&reason){a[id].reason=reason;a[id].text=cleanText(text,vote==='fix'?500:200)}ls('votes',a);return hold?Promise.resolve(false):pushOrWarn(id)}
 // Regula 8: de ce nu e bun (aceleași motive ca în aplicație); motivul ajunge la Costi și intră în învățare
 const REASONS=[['prea_lung','Prea lung'],['nu_e_amuzant','Nu e amuzant'],['moment_slab','Moment slab'],['deja_postat','Deja postat'],['sunet_prost','Sunet prost'],
   ['subtitrari_gresite','Subtitrări greșite'],['hook_slab','Hook slab'],['nu_e_pentru_public','Nu e pentru public'],['altul','Altul…']];
-function cleanText(t){return String(t||'').replace(/[\u0000-\u001f\u007f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,200)}
+function cleanText(t,n){return String(t||'').replace(/[\u0000-\u001f\u007f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,n||200)}
 function askReason(title,text,fn,onCancel){const d=document.createElement('div');d.className='modal';let pick=null;
   d.innerHTML=`<div class="mbox rbox" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><p>${esc(text)}</p>
     <div class="rgrid" role="radiogroup" aria-label="Motivul">${REASONS.map(([k,l])=>`<button type="button" role="radio" aria-checked="false" data-k="${k}">${esc(l)}</button>`).join('')}</div>
@@ -279,11 +287,31 @@ function askReason(title,text,fn,onCancel){const d=document.createElement('div')
   ta.oninput=upd;
   d.onclick=e=>{if(e.target===d||e.target.classList.contains('cancel')){d.remove();if(onCancel)onCancel()}};
   go.onclick=()=>{if(go.disabled)return;d.remove();fn(pick,cleanText(ta.value))};document.body.appendChild(d)}
+function askNo(r,done,onCancel){const d=document.createElement('div');d.className='modal';let mode=null,pick=null;const nm=numOf(r.id);
+  d.innerHTML=`<div class="mbox rbox" role="dialog" aria-modal="true" aria-label="Ești sigur?"><h3>Ești sigur? ${nm?`<span class="num">${nm}</span>`:''}</h3><p>„${esc(r.title||'Reel')}”</p>
+    <div class="nmode"><button type="button" class="del" data-m="no">🗑 Șterge-l<small>dispare definitiv, și din istoric</small></button><button type="button" class="fix" data-m="fix">✏️ Trimite-l la refăcut<small>Costi îl reface după ce scrii tu</small></button></div>
+    <div class="nwhy" style="display:none"><p class="nq" style="margin:0 0 8px"></p>
+    <div class="rgrid" role="radiogroup" aria-label="Motivul">${REASONS.map(([k,l])=>`<button type="button" role="radio" aria-checked="false" data-k="${k}">${esc(l)}</button>`).join('')}</div>
+    <textarea rows="3" aria-label="Detalii"></textarea><div class="rcnt">0</div></div>
+    <div class="mbtn"><button class="cancel">E ok, îl păstrez</button><button class="danger" disabled>Alege</button></div></div>`;
+  const ta=d.querySelector('textarea'),go=d.querySelector('.danger'),cnt=d.querySelector('.rcnt'),why=d.querySelector('.nwhy'),nq=d.querySelector('.nq');
+  const max=()=>mode==='fix'?500:200;
+  const upd=()=>{ta.maxLength=max();cnt.textContent=ta.value.length+'/'+max();const t=cleanText(ta.value,max());
+    go.disabled=!mode||!pick||(mode==='fix'&&t.length<5)||(pick==='altul'&&!t);
+    go.textContent=mode==='fix'?'Trimite-l lui Costi':mode==='no'?'Șterge-l definitiv':'Alege'};
+  d.querySelectorAll('.nmode button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;d.querySelectorAll('.nmode button').forEach(x=>x.classList.toggle('on',x===b));why.style.display='';
+    nq.textContent=mode==='fix'?'De ce nu merge? Scrie ce să schimbe ca reelul să fie bun:':'De ce nu e bun?';
+    ta.placeholder=mode==='fix'?'Ex: taie începutul, lipsește finalul, titlul altul… (obligatoriu)':'Detalii (opțional)';
+    go.className=mode==='fix'?'fixb':'danger';if(mode==='fix')ta.focus();upd()});
+  d.querySelectorAll('.rgrid button').forEach(b=>b.onclick=()=>{pick=b.dataset.k;d.querySelectorAll('.rgrid button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-checked',x===b?'true':'false')});upd()});
+  ta.oninput=upd;
+  d.onclick=e=>{if(e.target===d||e.target.classList.contains('cancel')){d.remove();if(onCancel)onCancel()}};
+  go.onclick=()=>{if(go.disabled)return;d.remove();done(mode,pick,cleanText(ta.value,max()))};document.body.appendChild(d)}
 function unVote(id){const a=votes();delete a[id];ls('votes',a)}
 // după încărcare: scot ce s-a confirmat pe site, retrimit ce n-a ajuns (la 3 min), uit ce e mai vechi de 3 zile
 function syncVotes(){const a=votes(),on={};ALL.forEach(r=>on[r.id]=r);let ch=false;
   for(const [id,x] of Object.entries(a)){const r=on[id];
-    if((x.vote==='ok'&&(Date.now()-x.t>14*864e5||(r&&r.approved_at)))||(x.vote==='no'&&!r)){delete a[id];ch=true;continue}
+    if((x.vote==='ok'&&(Date.now()-x.t>14*864e5||(r&&r.approved_at)))||((x.vote==='no'||x.vote==='fix')&&!r&&!DONE[id])){delete a[id];ch=true;continue}
     if(Date.now()-x.t>14*864e5)continue;  // ✗ vechi: rămâne ascuns aici, dar aplicația nu-l mai primește
     if(!x.sent||Date.now()-x.sent>3*60000)setTimeout(()=>pushVote(id),200)}
   if(ch)ls('votes',a)}
@@ -295,9 +323,10 @@ function approve(id,btn){withCode(()=>{setVote(id,'ok');const el=btn&&btn.closes
   toast('✓ Aprobat. Îl găsești la „Descarcă”.',2600);setTimeout(draw,350)})}
 function approveAll(){const ids=groups().pend.map(r=>r.id);if(!ids.length)return;
   withCode(()=>ask(`Aprobi toate cele ${ids.length} reels?`,'Toate trec la „Descarcă”, gata de postat.','✓ Aprobă tot','good',()=>{ids.forEach(id=>setVote(id,'ok'));toast(`✓ ${many(ids.length,'reel aprobat','reels aprobate')}`);draw()}))}
-function reject(id,btn){const r=ALL.find(x=>x.id===id);
-  withCode(()=>askReason('De ce nu e bun?',`„${(r&&r.title)||'Reel'}” se șterge de pe site și nu se mai poate descărca.`,(reason,text)=>{
-    setVote(id,'no',reason,text);const el=btn&&btn.closest('.reel');if(el){el.classList.add('gone-out');setTimeout(()=>{ALL=ALL.filter(x=>x.id!==id);draw()},380)}else{ALL=ALL.filter(x=>x.id!==id);draw()}toast('Reel respins: dispare de pe site')}))}
+function reject(id,btn){const r=ALL.find(x=>x.id===id)||{id};
+  withCode(()=>askNo(r,(mode,reason,text)=>{
+    setVote(id,mode,reason,text);delete DONE[id];const el=btn&&btn.closest('.reel');if(el){el.classList.add('gone-out');setTimeout(()=>{ALL=ALL.filter(x=>x.id!==id);draw()},380)}else{ALL=ALL.filter(x=>x.id!==id);draw()}
+    toast(mode==='fix'?`Trimis lui Costi la refăcut ${numOf(id)}`.trim():'Reel șters definitiv')}))}
 // aprobat pe telefonul ăsta de peste 6 minute, dar neconfirmat de aplicație → poate codul e greșit (sau PC-ul e închis)
 function stale(id){const x=votes()[id];return x&&x.vote==='ok'&&Date.now()-x.t>6*60000}
 function ask(title,text,okLabel,kind,fn){const d=document.createElement('div');d.className='modal';
@@ -313,9 +342,10 @@ async function load(first){
   catch(e){const c=ls('rel');rel=c?c.rel:[];online=false}
   ALL=[];(rel||[]).filter(r=>r.tag_name&&r.tag_name.startsWith('zi-')).forEach(r=>{const dl={};(r.assets||[]).forEach(a=>dl[a.browser_download_url]=a.download_count||0);
     parse(r.body).forEach(x=>ALL.push({...x,date:r.tag_name.slice(3),dl:Math.max(0,(dl[x.video]||0)-(x.dl_base||0))}))});
-  syncVotes();ALL=ALL.filter(r=>myVote(r.id)!=='no');  // respins de pe telefonul ăsta: nu-l mai arăt (aplicația îl șterge)
-  try{const r=await fetch('stats.json?t='+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json();DONE=j.downloaded||{};ITEMS=j.items||{};PAY=j.pay||null;ls('stats2',{d:DONE,i:ITEMS,p:PAY})}}
-  catch(e){const c=ls('stats2')||{};DONE=c.d||{};ITEMS=c.i||{};PAY=c.p||null}
+  syncVotes();ALL=ALL.filter(r=>!gone(r.id));  // respins / trimis la refăcut de pe telefonul ăsta: nu-l mai arăt
+  try{const r=await fetch('stats.json?t='+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json();DONE=j.downloaded||{};ITEMS=j.items||{};PAY=j.pay||null;NUMS=j.nums||{};WK=j.wk||null;ls('stats2',{d:DONE,i:ITEMS,p:PAY,n:NUMS,w:WK})}}
+  catch(e){const c=ls('stats2')||{};DONE=c.d||{};ITEMS=c.i||{};PAY=c.p||null;NUMS=c.n||{};WK=c.w||null}
+  for(const id of Object.keys(DONE))if(gone(id))delete DONE[id];  // ✗: nici în istoric
   LOADED=true;$('refBtn').classList.remove('spin');$('dot').classList.toggle('off',!online);
   $('upd').textContent=(online?'actualizat ':'fără internet · ')+new Date().toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});
   if(!document.querySelector('.rv'))draw()}
@@ -392,7 +422,7 @@ function vHistory(){const hh=dlHistory(),hl=hh.filter(isLong).length,c=counts();
 function monday(t){const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d}
 function weekKey(t){const m=monday(t);return m.getFullYear()+'-'+String(m.getMonth()+1).padStart(2,'0')+'-'+String(m.getDate()).padStart(2,'0')}
 function hist(h){if(!h.length)return `<div class="empty"><div class="e">🗂️</div><b>Nimic aici încă</b>Reelurile descărcate apar aici.</div>`;
-  const WO=(PAY&&PAY.week_of)||{},WS=(PAY&&PAY.weeks)||{};
+  const WO=(PAY&&PAY.week_of)||(WK&&WK.week_of)||{},WS=(PAY&&PAY.weeks)||(WK&&WK.weeks)||{};
   const calWeek=t=>{const s=WS['1']&&WS['1'].start;return s?String(Math.max(1,Math.round((+monday(t)-s)/(7*864e5))+1)):null};
   const dk=x=>WO[x.id]||calWeek(x.t)||weekKey(x.t);
   h=[...h].sort((a,b)=>(+dk(b)||0)-(+dk(a)||0)||String(dk(b)).localeCompare(String(dk(a)))||b.t-a.t);
@@ -407,7 +437,7 @@ function hist(h){if(!h.length)return `<div class="empty"><div class="e">🗂️<
     const ph=x.poster?(x.preview?`<a class="ph pv" href="${esc(x.preview)}" onclick="event.preventDefault();pv('${esc(x.preview)}')" style="background-image:url('${esc(x.poster)}')"></a>`
       :`<div class="ph" style="background-image:url('${esc(x.poster)}')"></div>`):`<div class="ph none">✓</div>`;
     out+=`<div class="row${isLong(x)?' w':''}">${ph}
-      <div style="min-width:0"><div class="t">${esc(x.title)}</div><div class="s">${[TYPES[x.type]||x.type,dur(x.duration),hr].filter(Boolean).map(esc).join(' · ')}</div></div>
+      <div style="min-width:0"><div class="t">${numOf(x.id)?`<span class="num">${numOf(x.id)}</span>`:''}${esc(x.title)}</div><div class="s">${[TYPES[x.type]||x.type,dur(x.duration),hr].filter(Boolean).map(esc).join(' · ')}</div></div>
       ${r?(r.archived||expiry(r)?`<a href="${esc(r.video)}" download onclick="return redl(event,'${esc(hr)}')">⬇ Din nou<small>${mb(r.size)}${r.keep_until?' · până '+new Date(r.keep_until).toLocaleDateString('ro-RO',{day:'numeric',month:'short'}):''}</small></a>`
           :`<a href="${esc(r.video)}" download onclick="got('${esc(r.id)}')">⬇ ${mb(r.size)}</a>`)
         :x.preview?`<a href="${esc(x.preview)}" download onclick="return redl(event,'',1)">⬇ 720p<small>2K nu mai există</small></a>`
@@ -428,7 +458,7 @@ function card(r,i){
   return `<article class="reel${pend?' pend':''}" style="animation-delay:${Math.min(i,8)*.05}s">
     <div class="player${L?' w':''}" onclick="play(this,'${esc(r.preview||'')}')">${r.poster?`<img src="${esc(r.poster)}" alt="" loading="lazy">`:r.preview?`<video src="${esc(r.preview)}#t=0.5" preload="metadata" muted playsinline></video>`:`<div class="nopv">Previzualizarea a expirat.<br>Se poate descărca mai jos.</div>`}
       <i class="shade"></i>${r.preview?'<span class="pb">▶</span>':''}${tag}${r.duration?`<span class="len">${dur(r.duration)}</span>`:''}
-      ${ex?`<span class="cdw">⏳ dispare în <b data-exp="${ex}">${cd(ex)}</b></span>`:''}<span class="ttl">${esc(r.title)}</span></div>
+      ${ex?`<span class="cdw">⏳ dispare în <b data-exp="${ex}">${cd(ex)}</b></span>`:''}<span class="ttl">${numOf(r.id)?`<span class="num">${numOf(r.id)}</span>`:''}${esc(r.title)}</span></div>
     ${L?`<div class="vnote" style="text-align:left">${r.preview?'▶ previzualizare: primele 45 s · ':''}tot videoul: ${dur(r.duration)}</div>`:''}
     <div class="acts">${acts}</div></article>`}
 
@@ -447,7 +477,7 @@ function rvShow(){const {q,i,el}=RV;
   el.innerHTML=`<div class="bar"><div class="prog">${q.map((_,k)=>`<i class="${k<i?'d':k===i?'c':''}"></i>`).join('')}</div><span class="cnt">${i+1}/${q.length}</span><button class="x" onclick="rvClose()" aria-label="Închide">✕</button></div>
     <div class="hint">Glisează: → OK, ← Nu</div>
     <div class="stage"><div class="card" id="rvCard"><video playsinline preload="auto" poster="${esc(r.poster||'')}"></video><span class="stamp ok">OK</span><span class="stamp no">NU</span>
-      <div class="meta"><b>${esc(r.title)}</b><span>${[TYPES[r.type]||r.type,dur(r.duration)].filter(Boolean).map(esc).join(' · ')}</span></div></div></div>
+      <div class="meta"><b>${numOf(r.id)?`<span class="num">${numOf(r.id)}</span>`:''}${esc(r.title)}</b><span>${[TYPES[r.type]||r.type,dur(r.duration)].filter(Boolean).map(esc).join(' · ')}</span></div></div></div>
     <div class="ctl"><button class="cb no" onclick="rvVote('no')" aria-label="Respinge">${ico('x')}</button><button class="cb yes" onclick="rvVote('ok')" aria-label="Aprobă">${ico('check')}</button></div>`;
   const v=el.querySelector('video'),card=el.querySelector('#rvCard');
   if(r.preview){v.loop=true;vplay(v,r.preview,card);v.controls=false}
@@ -461,17 +491,17 @@ function swipe(card){let x0=null,dx=0;const so=card.querySelector('.stamp.ok'),s
     if(dx>90)rvVote('ok');else if(dx<-90)rvVote('no');else{card.style.transform='';so.style.opacity=0;sn.style.opacity=0}
     setTimeout(()=>{if(RV)RV.drag=false},50)}}
 function rvVote(vote,reason,text){if(!RV||RV.asking)return;const r=RV.q[RV.i],card=$('rvCard');
-  if(vote==='no'&&!reason){RV.asking=true;  // ✗: întâi motivul (Regula 8), apoi pleacă
-    askReason('De ce nu e bun?',`„${r.title||'Reel'}” se șterge de pe site.`,(rs,tx)=>{if(!RV)return;RV.asking=false;rvVote('no',rs,tx)},
+  if(vote==='no'&&!reason){RV.asking=true;  // ✗: ești sigur? → șterge / trimite la refăcut / e ok (21.12)
+    askNo(r,(md,rs,tx)=>{if(!RV)return;RV.asking=false;rvVote(md,rs,tx)},
       ()=>{if(!RV)return;RV.asking=false;const c=$('rvCard');if(c){c.style.transform='';c.querySelectorAll('.stamp').forEach(s=>s.style.opacity=0)}});
     return}
   if(card){card.style.transform=`translateX(${vote==='ok'?'':'-'}120vw) rotate(${vote==='ok'?18:-18}deg)`;card.style.opacity='0'}
   if(vote==='ok'){setVote(r.id,'ok');RV.ok++}
-  else{RV.no++;const id=r.id;let undone=false;
+  else{RV.no++;const id=r.id,fx=vote==='fix';let undone=false;
     // ✗: 5 secunde ca să te răzgândești, abia apoi pleacă decizia
-    setVote(id,'no',reason,text,5000);  // salvat imediat (nu se pierde la închiderea paginii), pleacă după 5 s
+    setVote(id,fx?'fix':'no',reason,text,5000);  // salvat imediat (nu se pierde la închiderea paginii), pleacă după 5 s
     const tm=setTimeout(()=>{if(!undone){pushOrWarn(id);ALL=ALL.filter(x=>x.id!==id);if(!RV)draw()}},5100);
-    toast('Respins: se șterge de pe site',5000,()=>{undone=true;clearTimeout(tm);unVote(id);if(RV){RV.no--;RV.i=Math.max(0,RV.q.findIndex(x=>x.id===id));rvShow()}else draw();toast('Anulat',1500)})}
+    toast(fx?`Trimis lui Costi la refăcut ${numOf(id)}`.trim():'Șters definitiv',5000,()=>{undone=true;clearTimeout(tm);unVote(id);if(RV){RV.no--;RV.i=Math.max(0,RV.q.findIndex(x=>x.id===id));rvShow()}else draw();toast('Anulat',1500)})}
   RV.i++;setTimeout(()=>{if(RV)rvShow()},230)}
 document.addEventListener('keydown',e=>{if(!RV||RV.asking)return;if(e.key==='Escape')rvClose();if(e.key==='ArrowRight')rvVote('ok');if(e.key==='ArrowLeft')rvVote('no')});
 
