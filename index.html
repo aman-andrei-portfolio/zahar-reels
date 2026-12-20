@@ -255,9 +255,12 @@ function withCode(fn){fn()}
 async function pushVote(id){const all=votes(),x=all[id];if(!x||!TOPIC||TOPIC.includes('{{')||!vcode())return false;
   const body={v:1,id,vote:x.vote,t:x.t};if(x.vote==='no'&&x.reason){body.reason=x.reason;body.text=x.text||''}
   try{body.sig=await sig(id,x.vote,x.t,body.reason,body.text);
-    const r=await fetch('https://ntfy.sh/'+encodeURIComponent(TOPIC),{method:'POST',body:JSON.stringify(body)});
-    if(r.ok){const a=votes();if(a[id]){a[id].sent=Date.now();ls('votes',a)}return true}}catch(e){}
+    // ntfy.sh refuză din 14.12 mesajele trimise din pagini web: trimit pe serverele care le acceptă (+ ntfy.sh, rezervă)
+    const data=JSON.stringify(body);
+    const res=await Promise.all(NTFY_SRV.map(s=>fetch(s+'/'+encodeURIComponent(TOPIC),{method:'POST',body:data,referrerPolicy:'no-referrer'}).then(r=>r.ok,()=>false)));
+    if(res.some(Boolean)){const a=votes();if(a[id]){a[id].sent=Date.now();ls('votes',a)}return true}}catch(e){}
   return false}
+const NTFY_SRV=['https://ntfy.envs.net','https://ntfy.adminforge.de','https://ntfy.sh'];
 function setVote(id,vote,reason,text){const a=votes();a[id]={vote,t:Date.now(),sent:0};
   if(vote==='no'&&reason){a[id].reason=reason;a[id].text=cleanText(text)}ls('votes',a);return pushOrWarn(id)}
 // Regula 8: de ce nu e bun (aceleași motive ca în aplicație); motivul ajunge la Costi și intră în învățare
@@ -280,7 +283,7 @@ function unVote(id){const a=votes();delete a[id];ls('votes',a)}
 // după încărcare: scot ce s-a confirmat pe site, retrimit ce n-a ajuns (la 3 min), uit ce e mai vechi de 3 zile
 function syncVotes(){const a=votes(),on={};ALL.forEach(r=>on[r.id]=r);let ch=false;
   for(const [id,x] of Object.entries(a)){const r=on[id];
-    if(Date.now()-x.t>3*864e5||(x.vote==='ok'&&r&&r.approved_at)||(x.vote==='no'&&!r)){delete a[id];ch=true;continue}
+    if(Date.now()-x.t>14*864e5||(x.vote==='ok'&&r&&r.approved_at)||(x.vote==='no'&&!r)){delete a[id];ch=true;continue}
     if(!x.sent||Date.now()-x.sent>3*60000)setTimeout(()=>pushVote(id),200)}
   if(ch)ls('votes',a)}
 // deciziile netrimise (net căzut / blocat) se retrimit singure la 30 s cât pagina e deschisă
